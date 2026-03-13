@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SEPA Trading Analysis Tool - Mark Minervini Strategy</title>
+
+    <!-- Stylesheets -->
+    <link rel="stylesheet" href="css/main.css" />
+    <link rel="stylesheet" href="css/components.css" />
+
+    <!-- Chart.js for visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+
+    <!-- Configuration -->
+    <script src="js/config.js"></script>
+  </head>
+
+  <body>
+    <div class="app-container">
+      <!-- Header -->
+      <header class="app-header">
+        <div class="header-content">
+          <div class="logo-section">
+            <h1>SEPA Trading Tool</h1>
+            <p class="subtitle">Mark Minervini Strategy Analysis</p>
+          </div>
+          <div class="header-status">
+            <span id="server-status" class="status-indicator">● Checking connection...</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="app-main">
+        <!-- Sidebar - Ticker Input -->
+        <aside class="sidebar">
+          <section class="input-section">
+            <h2>Stock Analysis</h2>
+            <div class="search-form">
+              <input
+                type="text"
+                id="ticker-input"
+                class="ticker-input"
+                placeholder="Enter ticker (e.g., AAPL)"
+                maxlength="5"
+                autocomplete="off"
+              />
+              <button id="search-btn" class="btn btn-primary">Analyze</button>
+              <button id="refresh-btn" class="btn btn-secondary" disabled title="Force refresh cached data">
+                Refresh
+              </button>
+            </div>
+
+            <!-- Recent tickers -->
+            <div class="recent-section">
+              <h3>Recent</h3>
+              <div id="recent-tickers" class="recent-list"></div>
+            </div>
+
+            <!-- Loading indicator -->
+            <div id="loading-indicator" class="loading hidden">
+              <div class="spinner"></div>
+              <p>Analyzing...</p>
+            </div>
+
+            <!-- Error display -->
+            <div id="error-display" class="error-box hidden"></div>
+          </section>
+        </aside>
+
+        <!-- Main Content Area -->
+        <section class="main-content">
+          <!-- No analysis state -->
+          <div id="welcome-section" class="welcome-section">
+            <div class="welcome-content">
+              <h2>Welcome to SEPA Trading Analysis</h2>
+              <p>Enter a stock ticker above to begin analysis using Mark Minervini's SEPA® strategy.</p>
+              <div class="feature-list">
+                <div class="feature-item">
+                  <span class="icon">📊</span>
+                  <span>Technical analysis with pivot points</span>
+                </div>
+                <div class="feature-item">
+                  <span class="icon">📈</span>
+                  <span>SEPA category identification</span>
+                </div>
+                <div class="feature-item">
+                  <span class="icon">🎯</span>
+                  <span>Entry and exit signals</span>
+                </div>
+                <div class="feature-item">
+                  <span class="icon">⚖️</span>
+                  <span>Risk/reward analysis</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Analysis Results (hidden by default) -->
+          <div id="analysis-section" class="analysis-section hidden">
+            <!-- Stock Header -->
+            <div class="stock-header">
+              <div class="ticker-info">
+                <h2 id="stock-ticker"></h2>
+                <span id="stock-price" class="price"></span>
+                <span id="stock-change" class="change"></span>
+              </div>
+              <div class="timestamp">
+                <span id="last-update">Last update: -</span>
+              </div>
+            </div>
+
+            <!-- Trading Signal Section -->
+            <section class="card signal-card">
+              <h3>Trading Signal</h3>
+              <div id="signal-display" class="signal-display">
+                <div class="signal-placeholder">Loading signal...</div>
+              </div>
+            </section>
+
+            <!-- Two Column Layout -->
+            <div class="two-column">
+              <!-- Left Column -->
+              <div class="column">
+                <!-- Chart Section -->
+                <section class="card chart-section">
+                  <h3>Price Chart & Technical Levels</h3>
+                  <div class="chart-container">
+                    <canvas id="price-chart"></canvas>
+                  </div>
+                  <div class="chart-legend">
+                    <div class="legend-item">
+                      <span class="legend-color" style="background: #3b82f6"></span> Price
+                    </div>
+                    <div class="legend-item">
+                      <span class="legend-color" style="background: #f59e0b"></span> MA50
+                    </div>
+                    <div class="legend-item">
+                      <span class="legend-color" style="background: #10b981"></span> MA200
+                    </div>
+                    <div class="legend-item">
+                      <span class="legend-color" style="background: #ef4444"></span> Resistance
+                    </div>
+                    <div class="legend-item">
+                      <span class="legend-color" style="background: #06b6d4"></span> Support
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Technical Levels Section -->
+                <section class="card levels-section">
+                  <h3>Technical Levels & Pivots</h3>
+                  <div id="levels-display" class="levels-grid"></div>
+                </section>
+
+                <!-- Indicators Section -->
+                <section class="card indicators-section">
+                  <h3>📊 Momentum Indicators</h3>
+                  <div id="indicators-display" class="indicators-grid"></div>
+                </section>
+              </div>
+
+              <!-- Right Column -->
+              <div class="column">
+                <!-- SEPA Analysis Section -->
+                <section class="card sepa-section">
+                  <h3>SEPA Analysis</h3>
+                  <div id="sepa-display" class="sepa-info"></div>
+                </section>
+
+                <!-- Risk Management Section -->
+                <section class="card risk-section">
+                  <h3>Risk Management</h3>
+                  <div class="risk-inputs">
+                    <div class="input-group">
+                      <label for="account-size">Account Size ($)</label>
+                      <input type="number" id="account-size" value="100000" min="1000" />
+                    </div>
+                    <div class="input-group">
+                      <label for="risk-percent">Risk % per trade</label>
+                      <input type="number" id="risk-percent" value="2" min="0.1" max="10" step="0.1" />
+                    </div>
+                    <button id="calculate-risk-btn" class="btn btn-primary">Calculate Position</button>
+                  </div>
+                  <div id="risk-display" class="risk-info"></div>
+                </section>
+
+                <!-- Fundamentals Section -->
+                <section class="card fundamentals-section">
+                  <h3>Fundamentals</h3>
+                  <div id="fundamentals-display" class="fundamentals-grid"></div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer class="app-footer">
+        <p>SEPA Trading Analysis Tool - Educational Purpose Only | v0.1.0</p>
+        <p>Not financial advice. Always consult with a qualified financial advisor before trading.</p>
+      </footer>
+    </div>
+
+    <!-- Scripts -->
+    <!-- API Service -->
+    <script src="js/services/api-service.js"></script>
+
+    <!-- Analysis Modules -->
+    <script src="js/modules/technical-analyzer.js"></script>
+    <script src="js/modules/sepa-engine.js"></script>
+    <script src="js/modules/signal-generator.js"></script>
+    <script src="js/modules/risk-manager.js"></script>
+
+    <!-- Utilities -->
+    <script src="js/utils/formatters.js"></script>
+    <script src="js/utils/storage.js"></script>
+
+    <!-- UI Components -->
+    <script src="js/components/ticker-input.js"></script>
+    <script src="js/components/signal-display.js"></script>
+    <script src="js/components/levels-display.js"></script>
+    <script src="js/components/indicators-display.js"></script>
+    <script src="js/components/sepa-display.js"></script>
+    <script src="js/components/risk-display.js"></script>
+    <script src="js/components/fundamentals-display.js"></script>
+    <script src="js/components/chart-renderer.js"></script>
+
+    <!-- Main Application -->
+    <script src="js/app.js"></script>
+  </body>
+</html>
