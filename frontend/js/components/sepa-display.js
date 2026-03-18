@@ -37,18 +37,18 @@ const SEPADisplay = (() => {
       <div class="sepa-category" style="border-left: 5px solid ${categoryInfo.color}">
         <div class="category-badge">
           <span class="category-emoji">${categoryInfo.emoji}</span>
-          <span class="category-name">${sepa.category?.category || 'Unknown'}</span>
+          <span class="category-name">${escapeHtml(sepa.category?.category || 'Unknown')}</span>
         </div>
-        <p class="category-reason">${sepa.category?.reason || ''}</p>
+        <p class="category-reason">${escapeHtml(sepa.category?.reason || '')}</p>
       </div>
 
       <div class="sepa-lifecycle">
         <h4>Lifecycle Stage</h4>
         <div class="lifecycle-badge">
           ${getLifecycleEmoji(lifecycleStage.stage)}
-          <strong>${lifecycleStage.stage || 'Unknown'}</strong>
+          <strong>${escapeHtml(lifecycleStage.stage || 'Unknown')}</strong>
         </div>
-        <p class="lifecycle-reason">${lifecycleStage.reason || ''}</p>
+        <p class="lifecycle-reason">${escapeHtml(lifecycleStage.reason || '')}</p>
       </div>
     `;
 
@@ -80,7 +80,7 @@ const SEPADisplay = (() => {
           <ul>
       `;
       sepa.sellSignals.forEach((signal) => {
-        html += `<li>${signal.description}</li>`;
+        html += `<li>${escapeHtml(signal.description)}</li>`;
       });
       html += `
           </ul>

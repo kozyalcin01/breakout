@@ -7,6 +7,7 @@
 const NodeCache = require('node-cache');
 const logger = require('../utils/logger')('DataAggregator');
 const Constants = require('../config/constants');
+const { InsufficientDataError } = require('../utils/errors');
 const YahooFinanceService = require('./yahoo-finance');
 const AlphaVantageService = require('./alpha-vantage');
 const FinnhubService = require('./finnhub');
@@ -18,8 +19,6 @@ class DataAggregator {
     this.yf = YahooFinanceService;
     this.av = new AlphaVantageService(apiKeys.ALPHA_VANTAGE);
     this.finnhub = apiKeys.FINNHUB ? new FinnhubService(apiKeys.FINNHUB) : null;
-    this.requestQueue = [];
-    this.isProcessing = false;
   }
 
   /**
@@ -37,7 +36,7 @@ class DataAggregator {
    * Get all aggregated data for a stock
    * Primary entry point for analysis
    */
-  async getStockAnalysisData(symbol, options = {}) {
+  async getStockAnalysisData(symbol, _options = {}) {
     try {
       const normalizedSymbol = symbol.toUpperCase();
       logger.info(`Getting aggregated data for ${normalizedSymbol}`);
@@ -50,8 +49,8 @@ class DataAggregator {
         return cached;
       }
 
-      // Fetch data in parallel
-      const [quote, fundamentals, historicalData] = await Promise.all([
+      // Fetch stock data + SPY benchmark in parallel
+      const [quote, fundamentals, historicalData, benchmarkData] = await Promise.all([
         this.getQuote(normalizedSymbol).catch((e) => {
           logger.warn(`Failed to get quote: ${e.message}`);
           return null;
@@ -64,10 +63,14 @@ class DataAggregator {
           logger.warn(`Failed to get historical data: ${e.message}`);
           return null;
         }),
+        this.getBenchmarkData().catch((e) => {
+          logger.warn(`Failed to get benchmark data: ${e.message}`);
+          return null;
+        }),
       ]);
 
       if (!quote && !historicalData) {
-        throw new Error(`Insufficient data for ${normalizedSymbol}`);
+        throw new InsufficientDataError(normalizedSymbol);
       }
 
       const aggregatedData = {
@@ -75,11 +78,13 @@ class DataAggregator {
         quote: quote || {},
         fundamentals: fundamentals || {},
         historicalData: historicalData || [],
+        benchmarkData: benchmarkData || [],
         timestamp: new Date().toISOString(),
         dataQuality: {
           hasQuote: !!quote,
           hasFundamentals: !!fundamentals,
           hasHistorical: !!historicalData && historicalData.length > 0,
+          hasBenchmark: !!benchmarkData && benchmarkData.length > 0,
           sources: this.finnhub ? ['Finnhub', 'Yahoo Finance', 'Alpha Vantage'] : ['Yahoo Finance', 'Alpha Vantage'],
         },
       };
@@ -143,8 +148,7 @@ class DataAggregator {
       this.cache.set(cacheKey, fundamentals, Constants.CACHE.FUNDAMENTAL_DATA_TTL);
       return fundamentals;
     } catch (error) {
-      logger.error(`Failed to fetch fundamentals: ${error.message}`);
-      // Return empty object rather than throwing
+      logger.warn(`Failed to fetch fundamentals (non-critical): ${error.message}`);
       return {};
     }
   }
@@ -200,6 +204,31 @@ class DataAggregator {
     } catch (error) {
       logger.error(`Failed to fetch historical data: ${error.message}`);
       throw error;
+    }
+  }
+
+  /**
+   * Get SPY benchmark data for Relative Strength calculation
+   * Cached with longer TTL since benchmark changes less frequently
+   */
+  async getBenchmarkData() {
+    const benchmarkSymbol = 'SPY';
+    const cacheKey = this.getCacheKey('benchmark', benchmarkSymbol);
+    const cached = this.cache.get(cacheKey);
+    if (cached) return cached;
+
+    try {
+      const data = await this.yf.getHistoricalData(benchmarkSymbol, 365);
+      if (data && data.length > 0) {
+        // Cache benchmark data for 1 hour (less volatile)
+        this.cache.set(cacheKey, data, Constants.CACHE.FUNDAMENTAL_DATA_TTL);
+        logger.info(`Fetched ${data.length} benchmark (SPY) candles`);
+        return data;
+      }
+      return [];
+    } catch (error) {
+      logger.warn(`Failed to fetch benchmark data: ${error.message}`);
+      return [];
     }
   }
 

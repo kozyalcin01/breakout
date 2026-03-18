@@ -69,6 +69,8 @@ const CONFIG = {
     RECENT_TICKERS: 'sepa_recent_tickers',
     USER_PREFERENCES: 'sepa_preferences',
     WATCHLIST: 'sepa_watchlist',
+    PORTFOLIO: 'sepa_portfolio',
+    JOURNAL: 'sepa_journal',
   },
 
   // Signal Confidence Levels

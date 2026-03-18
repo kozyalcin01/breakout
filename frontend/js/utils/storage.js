@@ -70,4 +70,22 @@ const StorageManager = {
     watchlist = watchlist.filter((t) => t !== ticker.toUpperCase());
     localStorage.setItem(CONFIG.STORAGE.WATCHLIST, JSON.stringify(watchlist));
   },
+
+  getPortfolio: () => {
+    const stored = localStorage.getItem(CONFIG.STORAGE.PORTFOLIO);
+    return stored ? JSON.parse(stored) : [];
+  },
+
+  savePortfolio: (portfolio) => {
+    localStorage.setItem(CONFIG.STORAGE.PORTFOLIO, JSON.stringify(portfolio));
+  },
+
+  getJournal: () => {
+    const stored = localStorage.getItem(CONFIG.STORAGE.JOURNAL);
+    return stored ? JSON.parse(stored) : [];
+  },
+
+  saveJournal: (journal) => {
+    localStorage.setItem(CONFIG.STORAGE.JOURNAL, JSON.stringify(journal));
+  },
 };

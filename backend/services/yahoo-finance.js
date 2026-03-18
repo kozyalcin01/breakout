@@ -1,6 +1,6 @@
 /**
  * Yahoo Finance Data Service
- * Fetches historical data and fundamentals using free Yahoo Finance API
+ * Fetches historical OHLCV data and fundamentals using free Yahoo Finance API
  */
 
 const axios = require('axios');
@@ -14,7 +14,7 @@ class YahooFinanceService {
   }
 
   /**
-   * Fetch historical OHLCV data
+   * Fetch historical OHLCV data using chart endpoint
    * @param {string} symbol - Stock ticker
    * @param {number} days - Number of days of history (default 365)
    * @returns {Array} Array of OHLCV candles
@@ -23,28 +23,51 @@ class YahooFinanceService {
     try {
       logger.debug(`Fetching historical data for ${symbol}`, { days });
 
-      const end = Math.floor(Date.now() / 1000);
-      const start = Math.floor((Date.now() - days * 24 * 60 * 60 * 1000) / 1000);
+      const period2 = Math.floor(Date.now() / 1000);
+      const period1 = Math.floor((Date.now() - days * 24 * 60 * 60 * 1000) / 1000);
 
-      const url = `${this.baseUrl}/v10/finance/quoteSummary/${symbol}`;
+      const url = `${this.baseUrl}/v8/finance/chart/${symbol}`;
 
       const response = await axios.get(url, {
         params: {
-          modules: 'price,summaryDetail',
+          period1,
+          period2,
+          interval: '1d',
+          includePrePost: false,
+          events: 'div,splits',
+        },
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
         },
         timeout: this.timeout,
       });
 
-      if (!response.data.quoteSummary?.result?.[0]) {
-        throw new Error('Invalid response from Yahoo Finance');
+      const result = response.data?.chart?.result?.[0];
+      if (!result) {
+        throw new Error('Invalid response from Yahoo Finance chart API');
       }
 
-      const data = response.data.quoteSummary.result[0];
+      const timestamps = result.timestamp || [];
+      const quotes = result.indicators?.quote?.[0] || {};
+      const adjClose = result.indicators?.adjclose?.[0]?.adjclose || [];
 
-      // Format response
-      const historicalData = this.formatHistoricalResponse(data, symbol);
+      if (timestamps.length === 0) {
+        throw new Error(`No historical data available for ${symbol}`);
+      }
 
-      logger.info(`Successfully fetched historical data for ${symbol}`);
+      // Build OHLCV array
+      const historicalData = timestamps.map((ts, i) => ({
+        date: new Date(ts * 1000).toISOString().split('T')[0],
+        timestamp: ts,
+        open: quotes.open?.[i] ?? null,
+        high: quotes.high?.[i] ?? null,
+        low: quotes.low?.[i] ?? null,
+        close: quotes.close?.[i] ?? null,
+        adjClose: adjClose[i] ?? quotes.close?.[i] ?? null,
+        volume: quotes.volume?.[i] ?? 0,
+      })).filter(d => d.close !== null && d.open !== null);
+
+      logger.info(`Successfully fetched ${historicalData.length} candles for ${symbol}`);
       return historicalData;
     } catch (error) {
       logger.error(`Failed to fetch historical data for ${symbol}`, {
@@ -63,21 +86,44 @@ class YahooFinanceService {
     try {
       logger.debug(`Fetching quote for ${symbol}`);
 
-      const url = `${this.baseUrl}/v10/finance/quoteSummary/${symbol}`;
+      const url = `${this.baseUrl}/v8/finance/chart/${symbol}`;
 
       const response = await axios.get(url, {
         params: {
-          modules: 'price,summaryDetail,assetProfile,financialData',
+          interval: '1d',
+          range: '5d',
+        },
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
         },
         timeout: this.timeout,
       });
 
-      if (!response.data.quoteSummary?.result?.[0]) {
+      const result = response.data?.chart?.result?.[0];
+      if (!result) {
         throw new Error('Invalid response from Yahoo Finance');
       }
 
-      const data = response.data.quoteSummary.result[0];
-      const quote = this.formatQuoteResponse(data);
+      const meta = result.meta || {};
+      const quotes = result.indicators?.quote?.[0] || {};
+      const timestamps = result.timestamp || [];
+      const lastIdx = timestamps.length - 1;
+
+      const quote = {
+        symbol: meta.symbol || symbol,
+        currentPrice: meta.regularMarketPrice || quotes.close?.[lastIdx],
+        regularMarketPrice: meta.regularMarketPrice || quotes.close?.[lastIdx],
+        previousClose: meta.previousClose || meta.chartPreviousClose,
+        open: quotes.open?.[lastIdx],
+        dayHigh: quotes.high?.[lastIdx],
+        dayLow: quotes.low?.[lastIdx],
+        fiftyTwoWeekHigh: meta.fiftyTwoWeekHigh,
+        fiftyTwoWeekLow: meta.fiftyTwoWeekLow,
+        volume: quotes.volume?.[lastIdx],
+        averageVolume: meta.averageDailyVolume3Month,
+        marketCap: null, // Not available from chart endpoint
+        timestamp: new Date().toISOString(),
+      };
 
       logger.info(`Successfully fetched quote for ${symbol}`);
       return quote;
@@ -104,6 +150,9 @@ class YahooFinanceService {
         params: {
           modules: 'financialData,defaultKeyStatistics,earnings',
         },
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+        },
         timeout: this.timeout,
       });
 
@@ -125,39 +174,6 @@ class YahooFinanceService {
   }
 
   /**
-   * Format historical data response
-   */
-  formatHistoricalResponse(data, symbol) {
-    const priceData = data.price || {};
-    const summaryData = data.summaryDetail || {};
-
-    return {
-      symbol,
-      currentPrice: priceData.currentPrice?.raw,
-      regularMarketPrice: priceData.regularMarketPrice?.raw,
-      previousClose: priceData.previousClose?.raw,
-      open: priceData.open?.raw,
-      bid: priceData.bid?.raw,
-      ask: priceData.ask?.raw,
-      dayHigh: priceData.dayHigh?.raw,
-      dayLow: priceData.dayLow?.raw,
-      fiftyTwoWeekHigh: priceData.fiftyTwoWeekHigh?.raw,
-      fiftyTwoWeekLow: priceData.fiftyTwoWeekLow?.raw,
-      marketCap: summaryData.marketCap?.raw,
-      volume: summaryData.volume?.raw,
-      averageVolume: summaryData.averageVolume?.raw,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  /**
-   * Format quote response
-   */
-  formatQuoteResponse(data) {
-    return this.formatHistoricalResponse(data, data.price?.symbol);
-  }
-
-  /**
    * Format fundamentals response
    */
   formatFundamentalsResponse(data) {
@@ -175,8 +191,8 @@ class YahooFinanceService {
       debtToEquity: keyStats.debtToEquity?.raw,
       currentRatio: keyStats.currentRatio?.raw,
       quickRatio: keyStats.quickRatio?.raw,
-      earningsGrowth: keyStats.earningsGrowth?.raw,
-      revenueGrowth: keyStats.revenueGrowth?.raw,
+      earningsGrowth: financialData.earningsGrowth?.raw,
+      revenueGrowth: financialData.revenueGrowth?.raw,
       earnings: earnings.earningsChart?.quarterly?.map((q) => ({
         period: q.date,
         estimate: q.estimate?.raw,

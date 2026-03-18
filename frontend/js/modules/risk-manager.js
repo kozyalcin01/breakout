@@ -28,6 +28,17 @@ const RiskManager = (() => {
     // Calculate risk per share
     const riskPerShare = Math.abs(entryPrice - stopLoss);
 
+    if (riskPerShare === 0) {
+      return {
+        shares: 0,
+        riskAmount: 0,
+        riskPercent: 0,
+        riskPerShare: 0,
+        valid: false,
+        error: 'Entry price equals stop loss',
+      };
+    }
+
     // Calculate max risk amount in dollars
     const maxRiskAmount = (accountSize * riskPercent) / 100;
 
@@ -187,47 +198,23 @@ const RiskManager = (() => {
       riskRewardRatio: rrRatio,
       profitTargets,
       riskValid: rrRatio >= CONFIG.SEPA.MIN_REWARD_RATIO && positionSize.valid,
-      warnings: getRiskWarnings({
-        rrRatio,
-        positionSize,
-        accountSize,
-        riskPercent,
-      }),
       timestamp: new Date().toISOString(),
     };
+
+    // Add warnings after object is created so getWarnings can access all fields
+    riskAssessment.warnings = getWarnings(riskAssessment);
 
     return riskAssessment;
   }
 
   /**
-   * Get risk warnings
+   * Get risk warnings for a risk assessment
    */
   function getWarnings(riskAssessment) {
     const warnings = [];
-
-    if (riskAssessment.riskRewardRatio < CONFIG.SEPA.MIN_REWARD_RATIO) {
-      warnings.push(
-        `⚠ Risk/reward ratio ${riskAssessment.riskRewardRatio}:1 below minimum ${CONFIG.SEPA.MIN_REWARD_RATIO}:1`
-      );
-    }
-
-    if (!riskAssessment.positionSize.valid) {
-      warnings.push('⚠ Position size invalid - check stop loss');
-    }
-
-    if (riskAssessment.riskPercent > 5) {
-      warnings.push(`⚠ Risk ${riskAssessment.riskPercent.toFixed(2)}% exceeds recommended 2-3%`);
-    }
-
-    return warnings;
-  }
-
-  /**
-   * Helper to get risk warnings for assessment
-   */
-  function getRiskWarnings(data) {
-    const { rrRatio, positionSize, riskPercent } = data;
-    const warnings = [];
+    const rrRatio = riskAssessment.riskRewardRatio;
+    const positionSize = riskAssessment.positionSize;
+    const riskPct = riskAssessment.riskPercent;
 
     if (rrRatio < CONFIG.SEPA.MIN_REWARD_RATIO) {
       warnings.push(
@@ -236,11 +223,11 @@ const RiskManager = (() => {
     }
 
     if (!positionSize.valid) {
-      warnings.push('Position size invalid');
+      warnings.push('Position size invalid - check stop loss');
     }
 
-    if (riskPercent > 5) {
-      warnings.push(`Risk ${riskPercent.toFixed(2)}% exceeds 5% threshold`);
+    if (riskPct > 5) {
+      warnings.push(`Risk ${riskPct.toFixed(2)}% exceeds recommended 2-3%`);
     }
 
     return warnings;

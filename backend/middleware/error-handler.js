@@ -1,41 +1,38 @@
 /**
  * Express error handling middleware
+ * Uses custom AppError classes for reliable error identification
  */
 
 const logger = require('../utils/logger')('ErrorHandler');
 const Constants = require('../config/constants');
+const { AppError } = require('../utils/errors');
 
-module.exports = (err, req, res, next) => {
+module.exports = (err, req, res, _next) => {
   logger.error('Error occurred', {
     message: err.message,
+    code: err.code,
     path: req.path,
     method: req.method,
-    stack: err.stack,
+    ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 
-  // Handle known error types
-  if (err.message.includes('Invalid ticker')) {
-    return res.status(400).json({
-      error: Constants.ERRORS.INVALID_TICKER,
-      code: 'INVALID_TICKER',
+  // Handle custom AppError instances (type-safe, no string matching)
+  if (err instanceof AppError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
     });
   }
 
-  if (err.message.includes('Insufficient data')) {
-    return res.status(400).json({
-      error: Constants.ERRORS.INSUFFICIENT_DATA,
-      code: 'INSUFFICIENT_DATA',
+  // Handle CORS errors
+  if (err.message === 'Not allowed by CORS') {
+    return res.status(403).json({
+      error: 'CORS policy violation',
+      code: 'CORS_ERROR',
     });
   }
 
-  if (err.message.includes('rate limit')) {
-    return res.status(429).json({
-      error: Constants.ERRORS.API_RATE_LIMIT,
-      code: 'RATE_LIMIT',
-    });
-  }
-
-  // Generic error response
+  // Generic error response (no stack trace leak in production)
   res.status(500).json({
     error: Constants.ERRORS.INTERNAL_ERROR,
     code: 'INTERNAL_ERROR',

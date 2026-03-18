@@ -8,7 +8,6 @@ const App = (() => {
   const errorDisplay = document.getElementById('error-display');
   const welcomeSection = document.getElementById('welcome-section');
   const analysisSection = document.getElementById('analysis-section');
-  const stockHeader = document.querySelector('.stock-header');
 
   let currentAnalysis = null;
 
@@ -16,14 +15,113 @@ const App = (() => {
    * Initialize application
    */
   function init() {
+    initTheme();
     setupEventListeners();
     checkServerStatus();
+
+    // Initialize Chart Controls
+    ChartControls.init('chart-toolbar');
+
+    // Initialize Alert System
+    AlertDisplay.init();
+    AlertServiceClient.connect();
+
+    // Initialize Portfolio
+    initTabs();
+    PortfolioDisplay.render();
+    TradeJournal.renderForm({});
+    TradeJournal.renderJournalList();
+
+    // Initialize Backtest
+    BacktestDisplay.renderForm();
+
+    // Initialize Screener
+    ScreenerDisplay.renderForm();
+  }
+
+  /**
+   * Initialize theme from saved preferences
+   */
+  function initTheme() {
+    const prefs = StorageManager.getPreferences();
+    const theme = prefs.theme || 'light';
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeIcon(theme);
+  }
+
+  /**
+   * Toggle between light and dark theme
+   */
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme') || 'light';
+    const next = current === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    const prefs = StorageManager.getPreferences();
+    prefs.theme = next;
+    StorageManager.savePreferences(prefs);
+    updateThemeIcon(next);
+
+    // Re-render chart with updated theme colors
+    if (currentAnalysis) {
+      ChartRenderer.render(
+        currentAnalysis.historicalData || [],
+        currentAnalysis.technical,
+        currentAnalysis.quote?.currentPrice || currentAnalysis.quote?.price || 0
+      );
+    }
+  }
+
+  /**
+   * Update theme toggle button icon
+   */
+  function updateThemeIcon(theme) {
+    const btn = document.getElementById('theme-toggle');
+    if (btn) {
+      btn.innerHTML = theme === 'dark' ? '&#9788;' : '&#9790;';
+      btn.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+    }
+  }
+
+  /**
+   * Initialize tab navigation
+   */
+  function initTabs() {
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.tab;
+
+        // Update tab buttons
+        document.querySelectorAll('.nav-tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+
+        // Show/hide tab content
+        document.querySelectorAll('.tab-content').forEach((c) => {
+          c.style.display = 'none';
+        });
+        const targetEl = document.getElementById(`tab-${target}`);
+        if (targetEl) {
+          targetEl.style.display = target === 'analysis' ? 'contents' : 'block';
+        }
+
+        // Refresh portfolio when switching to it
+        if (target === 'portfolio') {
+          PortfolioDisplay.render();
+          TradeJournal.renderJournalList();
+        }
+      });
+    });
   }
 
   /**
    * Setup event listeners
    */
   function setupEventListeners() {
+    // Theme toggle
+    const themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) {
+      themeToggle.addEventListener('click', toggleTheme);
+    }
+
     // Ticker selection event
     document.addEventListener('ticker-selected', handleTickerSelected);
 
@@ -62,7 +160,7 @@ const App = (() => {
    * Handle ticker selection
    */
   async function handleTickerSelected(event) {
-    const { ticker, refresh } = event.detail;
+    const { ticker } = event.detail;
 
     try {
       showLoading(true);
@@ -97,7 +195,8 @@ const App = (() => {
   function processAnalysisData(data) {
     const technicalAnalysis = TechnicalAnalyzer.analyze(
       data.historicalData,
-      data.quote?.currentPrice || data.quote?.price || 0
+      data.quote?.currentPrice || data.quote?.price || 0,
+      data.benchmarkData
     );
 
     const sepaAnalysis = {
@@ -196,6 +295,9 @@ const App = (() => {
 
     // Display risk assessment
     RiskDisplay.render(analysis.riskAssessment);
+
+    // Pre-fill portfolio form from analysis
+    TradeJournal.prefillFromAnalysis(analysis);
 
     // Enable refresh button
     TickerInput.setRefreshEnabled(true);

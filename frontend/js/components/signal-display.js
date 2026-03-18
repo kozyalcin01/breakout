@@ -20,13 +20,13 @@ const SignalDisplay = (() => {
 
     let html = `
       <div class="signal-main" style="border-left: 5px solid ${signalColor}">
-        <div class="signal-type ${confidenceClass}">${signal.type}</div>
+        <div class="signal-type ${confidenceClass}">${escapeHtml(signal.type)}</div>
         <div class="signal-confidence">
-          Confidence: <strong>${signal.confidence}%</strong>
+          Confidence: <strong>${escapeHtml(signal.confidence)}%</strong>
         </div>
         <div class="signal-recommendation">
-          <strong>${signal.recommendation?.text || 'No recommendation'}</strong>
-          <p>${signal.recommendation?.action || ''}</p>
+          <strong>${escapeHtml(signal.recommendation?.text || 'No recommendation')}</strong>
+          <p>${escapeHtml(signal.recommendation?.action || '')}</p>
         </div>
       </div>
 
@@ -37,7 +37,7 @@ const SignalDisplay = (() => {
 
     if (signal.reasoning && signal.reasoning.length > 0) {
       signal.reasoning.forEach((reason) => {
-        html += `<li>${reason}</li>`;
+        html += `<li>${escapeHtml(reason)}</li>`;
       });
     }
 

@@ -1,0 +1,8 @@
+/* Backtest Styles */
+/* Reuses portfolio.css metric cards, tables, and form styles */
+/* Only additions specific to backtest display */
+
+#backtest-results .portfolio-summary,
+#backtest-results .portfolio-details {
+  margin-bottom: var(--spacing-md);
+}

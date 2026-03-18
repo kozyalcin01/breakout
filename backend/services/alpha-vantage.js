@@ -215,7 +215,7 @@ class AlphaVantageService {
   /**
    * Generate mock historical data for demo/testing
    */
-  generateMockHistoricalData(symbol) {
+  generateMockHistoricalData(_symbol) {
     const data = [];
     let basePrice = 100 + Math.random() * 200;
     const today = new Date();

@@ -7,11 +7,17 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const logger = require('./utils/logger')('Server');
 const apiKeys = require('./config/api-keys');
 const errorHandler = require('./middleware/error-handler');
+const { apiKeyAuth } = require('./middleware/auth');
 const stockDataRoutes = require('./routes/stock-data');
+const alertRoutes = require('./routes/alerts');
+const backtestRoutes = require('./routes/backtest');
+const screenerRoutes = require('./routes/screener');
+const alertService = require('./services/alert-service');
 
 const app = express();
 const PORT = apiKeys.BACKEND_PORT;
@@ -20,17 +26,42 @@ const PORT = apiKeys.BACKEND_PORT;
 // MIDDLEWARE SETUP
 // ============================================================
 
+// Security headers
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "https://cdn.jsdelivr.net"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:"],
+      connectSrc: ["'self'", apiKeys.FRONTEND_URL],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+}));
+
 // Body parsing
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// CORS Configuration
+// CORS Configuration with whitelist
+const allowedOrigins = (process.env.CORS_ORIGINS || apiKeys.FRONTEND_URL)
+  .split(',')
+  .map((o) => o.trim());
+
 app.use(
   cors({
-    origin: apiKeys.FRONTEND_URL,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (server-to-server, health checks)
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     credentials: true,
     methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['Content-Type'],
+    allowedHeaders: ['Content-Type', 'X-API-Key'],
   })
 );
 
@@ -82,6 +113,9 @@ app.get('/api', (req, res) => {
       quote: '/api/stock/:symbol/quote',
       fundamentals: '/api/stock/:symbol/fundamentals',
       history: '/api/stock/:symbol/history',
+      alerts: '/api/alerts/stream',
+      backtest: '/api/backtest/:symbol',
+      screener: '/api/screener/batch',
     },
   });
 });
@@ -90,7 +124,10 @@ app.get('/api', (req, res) => {
 // API ROUTES
 // ============================================================
 
-app.use('/api/stock', stockDataRoutes);
+app.use('/api/stock', apiKeyAuth, stockDataRoutes);
+app.use('/api/alerts', apiKeyAuth, alertRoutes);
+app.use('/api/backtest', apiKeyAuth, backtestRoutes);
+app.use('/api/screener', apiKeyAuth, screenerRoutes);
 
 // ============================================================
 // 404 HANDLER
@@ -115,14 +152,21 @@ app.use(errorHandler);
 // START SERVER
 // ============================================================
 
-const server = app.listen(PORT, () => {
-  logger.info(`✅ SEPA Trading Tool Server started`);
-  logger.info(`📡 Server running on http://localhost:${PORT}`);
-  logger.info(`🏥 Health check: http://localhost:${PORT}/health`);
-  logger.info(`📚 API info: http://localhost:${PORT}/api`);
-  logger.info(`🔑 Environment: ${process.env.NODE_ENV || 'development'}`);
-  logger.info(`🌐 CORS Origin: ${apiKeys.FRONTEND_URL}`);
-});
+// Only start listening when not imported as a module (i.e., not in tests)
+let server;
+if (process.env.NODE_ENV !== 'test') {
+  server = app.listen(PORT, () => {
+    logger.info(`SEPA Trading Tool Server started`);
+    logger.info(`Server running on http://localhost:${PORT}`);
+    logger.info(`Health check: http://localhost:${PORT}/health`);
+    logger.info(`API info: http://localhost:${PORT}/api`);
+    logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
+    logger.info(`CORS Origin: ${apiKeys.FRONTEND_URL}`);
+    
+    // Start Alert Polling Engine
+    alertService.start();
+  });
+}
 
 // ============================================================
 // GRACEFUL SHUTDOWN
@@ -130,18 +174,24 @@ const server = app.listen(PORT, () => {
 
 process.on('SIGTERM', () => {
   logger.info('SIGTERM signal received: closing HTTP server');
-  server.close(() => {
-    logger.info('HTTP server closed');
-    process.exit(0);
-  });
+  alertService.stop();
+  if (server) {
+    server.close(() => {
+      logger.info('HTTP server closed');
+      process.exit(0);
+    });
+  }
 });
 
 process.on('SIGINT', () => {
   logger.info('SIGINT signal received: closing HTTP server');
-  server.close(() => {
-    logger.info('HTTP server closed');
-    process.exit(0);
-  });
+  alertService.stop();
+  if (server) {
+    server.close(() => {
+      logger.info('HTTP server closed');
+      process.exit(0);
+    });
+  }
 });
 
 module.exports = app;

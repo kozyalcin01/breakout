@@ -2,13 +2,6 @@
  * Logger utility for consistent logging across the application
  */
 
-const LOG_LEVELS = {
-  ERROR: 'ERROR',
-  WARN: 'WARN',
-  INFO: 'INFO',
-  DEBUG: 'DEBUG',
-};
-
 const LOG_LEVEL = process.env.LOG_LEVEL || 'INFO';
 
 const LEVEL_PRIORITY = {

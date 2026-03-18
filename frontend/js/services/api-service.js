@@ -84,6 +84,23 @@ class APIService {
   }
 
   /**
+   * Get extended historical data for backtesting
+   */
+  async getBacktestData(symbol, days = 730) {
+    return this.fetch(`/backtest/${symbol.toUpperCase()}?days=${days}`);
+  }
+
+  /**
+   * Screen multiple stocks in batch
+   */
+  async screenStocks(tickers) {
+    return this.fetch('/screener/batch', {
+      method: 'POST',
+      body: { tickers },
+    });
+  }
+
+  /**
    * Get health status of backend
    */
   async getHealth() {

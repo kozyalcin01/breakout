@@ -119,15 +119,17 @@ router.post('/:symbol/refresh', validateTicker, async (req, res, next) => {
 });
 
 /**
- * GET /api/cache/stats
- * Get cache statistics (debugging)
+ * GET /api/stock/debug/cache-stats
+ * Get cache statistics (development only)
  */
-router.get('/debug/cache-stats', (req, res) => {
-  const stats = dataAggregator.getCacheStats();
-  res.json({
-    success: true,
-    data: stats,
+if (process.env.NODE_ENV !== 'production') {
+  router.get('/debug/cache-stats', (req, res) => {
+    const stats = dataAggregator.getCacheStats();
+    res.json({
+      success: true,
+      data: stats,
+    });
   });
-});
+}
 
 module.exports = router;

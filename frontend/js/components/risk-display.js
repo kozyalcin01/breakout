@@ -59,7 +59,7 @@ const RiskDisplay = (() => {
       <div class="risk-warnings">
         <h4>⚠️ Warnings</h4>
         <ul>
-          ${warnings.map((w) => `<li>${w}</li>`).join('')}
+          ${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}
         </ul>
       </div>
     `
@@ -118,7 +118,7 @@ const RiskDisplay = (() => {
             .map(
               (target) => `
             <div class="target-item">
-              <div class="target-multiple">${target.multiple}</div>
+              <div class="target-multiple">${escapeHtml(target.multiple)}</div>
               <div class="target-price">${Formatters.currency(target.target)}</div>
               <div class="target-profit">${Formatters.percent(target.profitPercent, 1)}</div>
             </div>

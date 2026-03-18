@@ -2,6 +2,18 @@
  * Number and Date Formatting Utilities
  */
 
+/**
+ * Escape HTML special characters to prevent XSS
+ * @param {string} str - Raw string
+ * @returns {string} Escaped string safe for innerHTML
+ */
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  const s = String(str);
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return s.replace(/[&<>"']/g, (c) => map[c]);
+}
+
 const Formatters = {
   /**
    * Format number as currency

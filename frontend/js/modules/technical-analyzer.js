@@ -124,36 +124,43 @@ const TechnicalAnalyzer = (() => {
   }
 
   /**
-   * Calculate Relative Strength (RS) vs SPY (market proxy)
-   * RS = (Stock 1Y Return / Market 1Y Return) * 100
+   * Calculate Relative Strength (RS) vs benchmark (SPY)
+   * RS = (Stock 1Y Return / Benchmark 1Y Return) * 100
+   * @param {Array} historicalData - Stock OHLCV data
+   * @param {Array|null} benchmarkData - SPY/benchmark OHLCV data
    */
   function calculateRelativeStrength(historicalData, benchmarkData = null) {
     if (!historicalData || historicalData.length < 252) {
-      // Need ~1 year of data
       return null;
     }
 
-    // Get 1-year returns
-    const firstPrice = historicalData[0].close || historicalData[0].Close || 0;
-    const lastPrice = historicalData[historicalData.length - 1].close ||
-      historicalData[historicalData.length - 1].Close || 0;
+    const getReturn = (data) => {
+      const first = data[0].close || data[0].Close || 0;
+      const last = data[data.length - 1].close || data[data.length - 1].Close || 0;
+      if (first === 0) return null;
+      return ((last - first) / first) * 100;
+    };
 
-    if (firstPrice === 0) {
-      return null;
+    const stockReturn = getReturn(historicalData);
+    if (stockReturn === null) return null;
+
+    let marketReturn;
+    if (benchmarkData && benchmarkData.length >= 252) {
+      marketReturn = getReturn(benchmarkData);
+      if (marketReturn === null || marketReturn === 0) marketReturn = 10;
+    } else {
+      // Fallback: use historical average S&P 500 return
+      marketReturn = 10;
     }
 
-    const stockReturn = ((lastPrice - firstPrice) / firstPrice) * 100;
-
-    // For now, use default market return (rough estimate)
-    // In production, this would compare to actual SPY data
-    const marketReturn = 10; // Assume 10% annual market return as baseline
-
-    const rs = (stockReturn / marketReturn) * 100;
+    // Avoid division by zero
+    const rs = marketReturn !== 0 ? (stockReturn / marketReturn) * 100 : 0;
 
     return {
       stockReturn: parseFloat(stockReturn.toFixed(2)),
       marketReturn: parseFloat(marketReturn.toFixed(2)),
       rs: parseFloat(rs.toFixed(2)),
+      usedBenchmark: !!(benchmarkData && benchmarkData.length >= 252),
     };
   }
 
@@ -231,8 +238,11 @@ const TechnicalAnalyzer = (() => {
     let avgGain = gains / period;
     let avgLoss = losses / period;
 
-    // Calculate RSI for remaining prices
-    let rsi = null;
+    // Calculate initial RSI
+    let rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+    let rsi = 100 - 100 / (1 + rs);
+
+    // Smooth RSI for remaining prices
     for (let i = period + 1; i < prices.length; i++) {
       const diff = prices[i] - prices[i - 1];
       const currentGain = diff > 0 ? diff : 0;
@@ -241,38 +251,72 @@ const TechnicalAnalyzer = (() => {
       avgGain = (avgGain * (period - 1) + currentGain) / period;
       avgLoss = (avgLoss * (period - 1) + currentLoss) / period;
 
-      const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
       rsi = 100 - 100 / (1 + rs);
     }
 
-    return parseFloat(rsi ? rsi.toFixed(2) : null);
+    return parseFloat(rsi.toFixed(2));
   }
 
   /**
-   * Calculate MACD (Moving Average Convergence Divergence)
-   * Momentum indicator using exponential moving averages
+   * Calculate Exponential Moving Average (EMA) - returns final value
+   */
+  function calculateEMA(prices, period) {
+    if (prices.length < period) return null;
+
+    const multiplier = 2 / (period + 1);
+    let ema = prices.slice(0, period).reduce((a, b) => a + b, 0) / period;
+
+    for (let i = period; i < prices.length; i++) {
+      ema = prices[i] * multiplier + ema * (1 - multiplier);
+    }
+
+    return ema;
+  }
+
+  /**
+   * Calculate full EMA series - returns array of EMA values (O(n))
+   */
+  function calculateEMASeries(prices, period) {
+    if (prices.length < period) return [];
+
+    const multiplier = 2 / (period + 1);
+    const series = [];
+    let ema = prices.slice(0, period).reduce((a, b) => a + b, 0) / period;
+    series.push(ema);
+
+    for (let i = period; i < prices.length; i++) {
+      ema = prices[i] * multiplier + ema * (1 - multiplier);
+      series.push(ema);
+    }
+
+    return series;
+  }
+
+  /**
+   * Calculate MACD (Moving Average Convergence Divergence) - O(n) single pass
    */
   function calculateMACD(prices) {
     if (prices.length < 26) return null;
 
-    const ema12 = calculateEMA(prices, 12);
-    const ema26 = calculateEMA(prices, 26);
+    // Calculate full EMA series in single pass each
+    const ema12Series = calculateEMASeries(prices, 12);
+    const ema26Series = calculateEMASeries(prices, 26);
 
-    if (!ema12 || !ema26) return null;
+    if (ema12Series.length === 0 || ema26Series.length === 0) return null;
 
-    const macdLine = ema12 - ema26;
-
-    // Signal line (9-period EMA of MACD)
+    // EMA12 starts at index 12, EMA26 starts at index 26
+    // Align them: MACD values start when both are available (from index 26)
+    const offset = 26 - 12; // = 14, skip first 14 ema12 values to align
     const macdValues = [];
-    for (let i = 0; i < prices.length; i++) {
-      const e12 = calculateEMA(prices.slice(0, i + 1), 12);
-      const e26 = calculateEMA(prices.slice(0, i + 1), 26);
-      if (e12 && e26) {
-        macdValues.push(e12 - e26);
-      }
+    for (let i = 0; i < ema26Series.length; i++) {
+      macdValues.push(ema12Series[i + offset] - ema26Series[i]);
     }
 
-    const signalLine = calculateEMA(macdValues, 9);
+    const macdLine = macdValues[macdValues.length - 1];
+
+    // Signal line: 9-period EMA of MACD values
+    const signalLine = macdValues.length >= 9 ? calculateEMA(macdValues, 9) : null;
     const histogram = macdLine - (signalLine || 0);
 
     return {
@@ -280,23 +324,6 @@ const TechnicalAnalyzer = (() => {
       signal: signalLine ? parseFloat(signalLine.toFixed(4)) : null,
       histogram: parseFloat(histogram.toFixed(4)),
     };
-  }
-
-  /**
-   * Calculate Exponential Moving Average (EMA)
-   */
-  function calculateEMA(prices, period) {
-    if (prices.length < period) return null;
-
-    const sma = prices.slice(-period).reduce((a, b) => a + b, 0) / period;
-    const multiplier = 2 / (period + 1);
-
-    let ema = sma;
-    for (let i = period; i < prices.length; i++) {
-      ema = prices[i] * multiplier + ema * (1 - multiplier);
-    }
-
-    return ema;
   }
 
   /**
@@ -329,6 +356,105 @@ const TechnicalAnalyzer = (() => {
   }
 
   /**
+   * Calculate full RSI series - returns array aligned with price data
+   * First (period) values are null, then RSI values follow
+   */
+  function calculateRSISeries(prices, period = 14) {
+    if (prices.length < period + 1) return [];
+
+    const series = new Array(period).fill(null);
+    let gains = 0;
+    let losses = 0;
+
+    for (let i = 1; i <= period; i++) {
+      const diff = prices[i] - prices[i - 1];
+      if (diff > 0) gains += diff;
+      else losses -= diff;
+    }
+
+    let avgGain = gains / period;
+    let avgLoss = losses / period;
+    let rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+    series.push(parseFloat((100 - 100 / (1 + rs)).toFixed(2)));
+
+    for (let i = period + 1; i < prices.length; i++) {
+      const diff = prices[i] - prices[i - 1];
+      avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period;
+      avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period;
+      rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      series.push(parseFloat((100 - 100 / (1 + rs)).toFixed(2)));
+    }
+
+    return series;
+  }
+
+  /**
+   * Calculate full MACD series - returns arrays aligned with price data
+   */
+  function calculateMACDSeries(prices) {
+    if (prices.length < 26) return null;
+
+    const ema12Series = calculateEMASeries(prices, 12);
+    const ema26Series = calculateEMASeries(prices, 26);
+    if (ema12Series.length === 0 || ema26Series.length === 0) return null;
+
+    const offset = 26 - 12;
+    const macdValues = [];
+    for (let i = 0; i < ema26Series.length; i++) {
+      macdValues.push(ema12Series[i + offset] - ema26Series[i]);
+    }
+
+    // Signal line as series (9-period EMA of MACD)
+    const signalSeries = calculateEMASeries(macdValues, 9);
+    const signalOffset = 9 - 1;
+
+    // Build aligned arrays (null-padded to match price length)
+    const n = prices.length;
+    const macdStart = 25; // MACD starts at index 25
+    const signalStart = macdStart + signalOffset; // Signal starts at index 33
+
+    const macdLine = new Array(n).fill(null);
+    const signalLine = new Array(n).fill(null);
+    const histogram = new Array(n).fill(null);
+
+    for (let i = 0; i < macdValues.length; i++) {
+      macdLine[macdStart + i] = parseFloat(macdValues[i].toFixed(4));
+    }
+
+    for (let i = 0; i < signalSeries.length; i++) {
+      signalLine[signalStart + i] = parseFloat(signalSeries[i].toFixed(4));
+      const macdIdx = i + signalOffset;
+      histogram[signalStart + i] = parseFloat((macdValues[macdIdx] - signalSeries[i]).toFixed(4));
+    }
+
+    return { macdLine, signalLine, histogram };
+  }
+
+  /**
+   * Calculate full Bollinger Bands series - returns arrays aligned with price data
+   */
+  function calculateBollingerBandsSeries(prices, period = 20, stdDevMultiplier = 2) {
+    if (prices.length < period) return null;
+
+    const upper = new Array(period - 1).fill(null);
+    const middle = new Array(period - 1).fill(null);
+    const lower = new Array(period - 1).fill(null);
+
+    for (let i = period - 1; i < prices.length; i++) {
+      const slice = prices.slice(i - period + 1, i + 1);
+      const sma = slice.reduce((a, b) => a + b, 0) / period;
+      const variance = slice.reduce((sum, p) => sum + Math.pow(p - sma, 2), 0) / period;
+      const stdDev = Math.sqrt(variance);
+
+      middle.push(parseFloat(sma.toFixed(2)));
+      upper.push(parseFloat((sma + stdDev * stdDevMultiplier).toFixed(2)));
+      lower.push(parseFloat((sma - stdDev * stdDevMultiplier).toFixed(2)));
+    }
+
+    return { upper, middle, lower };
+  }
+
+  /**
    * Get Bollinger Bands signal
    */
   function getBollingerBandsSignal(bollingerBands, currentPrice) {
@@ -351,7 +477,7 @@ const TechnicalAnalyzer = (() => {
   /**
    * Complete technical analysis
    */
-  function analyze(historicalData, currentPrice) {
+  function analyze(historicalData, currentPrice, benchmarkData) {
     if (!historicalData || historicalData.length === 0) {
       return {
         pivots: {},
@@ -375,7 +501,7 @@ const TechnicalAnalyzer = (() => {
     const movingAverages = calculateMovingAverages(historicalData);
     const levels = identifyLevels(historicalData, currentPrice);
     const volume = analyzeVolume(historicalData);
-    const relativeStrength = calculateRelativeStrength(historicalData);
+    const relativeStrength = calculateRelativeStrength(historicalData, benchmarkData);
     const breakout = detectBreakout(historicalData, currentPrice, levels.resistance);
     const trend = identifyTrend(movingAverages.MA50, movingAverages.MA200, currentPrice);
     const rsi = calculateRSI(closes);
@@ -411,6 +537,9 @@ const TechnicalAnalyzer = (() => {
     calculateRelativeStrength,
     detectBreakout,
     identifyTrend,
+    calculateRSISeries,
+    calculateMACDSeries,
+    calculateBollingerBandsSeries,
     analyze,
   };
 })();

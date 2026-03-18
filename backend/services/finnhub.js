@@ -42,7 +42,7 @@ class FinnhubService {
       };
     } catch (error) {
       logger.error(`Failed to fetch quote from Finnhub: ${error.message}`);
-      throw new Error(`Finnhub quote error: ${error.message}`);
+      throw new Error(`Finnhub quote error: ${error.message}`, { cause: error });
     }
   }
 
